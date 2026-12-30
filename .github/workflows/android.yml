@@ -64,7 +64,17 @@ jobs:
             '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
             > "$HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license"
           yes | "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager" --sdk_root="$HOME/.buildozer/android/platform/android-sdk" --licenses || true
-
+         
+      - name: Fix Android SDK Manager path
+        run: |
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          ln -sfn "$ANDROID_HOME/cmdline-tools/latest" "$SDK_ROOT/cmdline-tools/latest"
+          mkdir -p "$SDK_ROOT/tools/bin"
+          ln -sfn "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
+          test -x "$SDK_ROOT/tools/bin/sdkmanager"
+          echo "SDK Manager path fixed"
+          
       - name: Build APK
         run: buildozer android debug
 
