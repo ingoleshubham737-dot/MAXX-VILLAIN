@@ -75,7 +75,7 @@ jobs:
           test -x "$SDK_ROOT/tools/bin/sdkmanager"
           echo "SDK Manager path fixed"
           
-      -       - name: Build APK
+      - name: Build APK
         run: |
           buildozer -v android debug 2>&1 | tee build.log
         
