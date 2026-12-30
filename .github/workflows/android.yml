@@ -77,7 +77,10 @@ jobs:
           
       - name: Build APK
         run: |
+          set -o pipefail
           buildozer -v android debug 2>&1 | tee build.log
+        
+        
         
 
       - name: Upload APK
