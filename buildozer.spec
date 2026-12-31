@@ -9,8 +9,7 @@ source.include_exts = py,json,png,jpg,kv,atlas
 
 version = 1.0
 
-requirements = python3,kivy,requests,plyer
-
+requirements = python3,kivy,requests,plyer,certifi
 orientation = portrait
 fullscreen = 0
 
