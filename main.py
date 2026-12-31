@@ -48,7 +48,7 @@ class MAXXVILLAIN(App):
         Window.clearcolor = get_color_from_hex(BLACK)
 
         self.api_key = ""
-        self.model = "gemini-3.8-flash"
+        self.model = "openai/gpt-oss-120b"
         self.history = []
         self.busy = False
         self.last_answer = ""
@@ -209,28 +209,46 @@ class MAXXVILLAIN(App):
             daemon=True
         ).start()
 
-    def ask_ai(self):
-
-        max_attempts = 4
+        def ask_ai(self):
 
         try:
+            url = "https://api.groq.com/openai/v1/chat/completions"
 
-            url = (
-                "https://generativelanguage.googleapis.com/"
-                "v1beta/models/"
-                + self.model
-                + ":generateContent"
-            )
+            messages = [
+                {
+                    "role": "system",
+                    "content": SYSTEM_PROMPT
+                }
+            ]
+
+            for item in self.history[-20:]:
+                role = item.get("role", "")
+
+                if role == "user":
+                    content = " ".join(
+                        part.get("text", "")
+                        for part in item.get("parts", [])
+                    )
+                    messages.append({
+                        "role": "user",
+                        "content": content
+                    })
+
+                elif role in ("model", "assistant"):
+                    content = " ".join(
+                        part.get("text", "")
+                        for part in item.get("parts", [])
+                    )
+                    messages.append({
+                        "role": "assistant",
+                        "content": content
+                    })
 
             payload = {
-                "systemInstruction": {
-                    "parts": [{"text": SYSTEM_PROMPT}]
-                },
-                "contents": self.history[-20:],
-                "generationConfig": {
-                    "temperature": 0.7,
-                    "maxOutputTokens": 1200
-                }
+                "model": self.model,
+                "messages": messages,
+                "temperature": 0.7,
+                "max_tokens": 1200
             }
 
             data = json.dumps(payload).encode("utf-8")
@@ -239,112 +257,45 @@ class MAXXVILLAIN(App):
                 cafile=certifi.where()
             )
 
-            for attempt in range(max_attempts):
+            request = urllib.request.Request(
+                url,
+                data=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + self.api_key
+                },
+                method="POST"
+            )
 
-                request = urllib.request.Request(
-                    url,
-                    data=data,
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": self.api_key
-                    },
-                    method="POST"
+            with urllib.request.urlopen(
+                request,
+                timeout=60,
+                context=context
+            ) as response:
+
+                result = json.loads(
+                    response.read().decode("utf-8")
                 )
 
-                try:
+            answer = result["choices"][0]["message"]["content"]
 
-                    with urllib.request.urlopen(
-                        request,
-                        timeout=60,
-                        context=context
-                    ) as response:
-
-                        result = json.loads(
-                            response.read().decode("utf-8")
-                        )
-
-                    candidates = result.get("candidates", [])
-
-                    if not candidates:
-                        raise RuntimeError(
-                            "Gemini returned no answer. "
-                            "Check API access and safety feedback."
-                        )
-
-                    answer = (
-                        candidates[0]
-                        ["content"]["parts"][0]["text"]
-                    )
-
-                    self.history.append({
-                        "role": "model",
-                        "parts": [{"text": answer}]
-                    })
-
-                    Clock.schedule_once(
-                        lambda _: self.show_answer(answer)
-                    )
-                    return
-
-                except urllib.error.HTTPError as error:
-
-                    error_code = error.code
-
-                    try:
-                        details = error.read().decode(
-                            "utf-8", errors="replace"
-                        )
-                    except Exception:
-                        details = str(error)
-
-                    if (
-                        error_code in (408, 429, 500, 502, 503, 504)
-                        and attempt < max_attempts - 1
-                    ):
-                        delay = 2 ** (attempt + 1)
-
-                        Clock.schedule_once(
-                            lambda _, d=delay:
-                            self.set_status(
-                                f"RETRYING IN {d} SECONDS..."
-                            )
-                        )
-
-                        time.sleep(delay)
-                        continue
-
-                    raise RuntimeError(
-                        f"HTTP Error {error_code}: {details[:700]}"
-                    )
-
-                except (
-                    urllib.error.URLError,
-                    TimeoutError,
-                    ConnectionError
-                ) as error:
-
-                    if attempt < max_attempts - 1:
-
-                        delay = 2 ** (attempt + 1)
-                        time.sleep(delay)
-                        continue
-
-                    raise RuntimeError(
-                        f"Network connection failed: {error}"
-                    )
-
-            raise RuntimeError(
-                "MAXX could not connect after 4 attempts."
-            )
-
-        except Exception as error:
-
-            message = str(error)
+            self.history.append({
+                "role": "model",
+                "parts": [{"text": answer}]
+            })
 
             Clock.schedule_once(
-                lambda _: self.show_error(message)
+                lambda dt: self.show_answer(answer)
             )
 
+        except Exception as e:
+            error_message = str(e)
+
+            Clock.schedule_once(
+                lambda dt: self.show_error(error_message)
+            )
+         
+        
     def set_status(self, message):
         self.status.text = message
 
