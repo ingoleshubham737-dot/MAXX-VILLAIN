@@ -1,8 +1,9 @@
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 import os
 import json
+import time
 import threading
 import ssl
 import certifi
@@ -26,6 +27,7 @@ try:
 except ImportError:
     tts = None
 
+
 RED = "#F0273C"
 BLACK = "#09090D"
 WHITE = "#F4F4F6"
@@ -46,7 +48,7 @@ class MAXXVILLAIN(App):
         Window.clearcolor = get_color_from_hex(BLACK)
 
         self.api_key = ""
-        self.model = "gemini-2.5-flash"
+        self.model = "gemini-3.8-flash"
         self.history = []
         self.busy = False
         self.last_answer = ""
@@ -209,13 +211,15 @@ class MAXXVILLAIN(App):
 
     def ask_ai(self):
 
+        max_attempts = 4
+
         try:
+
             url = (
                 "https://generativelanguage.googleapis.com/"
                 "v1beta/models/"
                 + self.model
-                + ":generateContent?key="
-                + self.api_key
+                + ":generateContent"
             )
 
             payload = {
@@ -231,39 +235,106 @@ class MAXXVILLAIN(App):
 
             data = json.dumps(payload).encode("utf-8")
 
-            request = urllib.request.Request(
-                url,
-                data=data,
-                headers={
-                    "Content-Type": "application/json"
-                },
-                method="POST"
+            context = ssl.create_default_context(
+                cafile=certifi.where()
             )
 
-            with urllib.request.urlopen(
-    request,
-    timeout=45,
-    context=ssl.create_default_context(
-        cafile=certifi.where()
-    )
-) as response:
+            for attempt in range(max_attempts):
 
-                result = json.loads(
-                    response.read().decode("utf-8")
+                request = urllib.request.Request(
+                    url,
+                    data=data,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": self.api_key
+                    },
+                    method="POST"
                 )
 
-            answer = (
-                result["candidates"][0]
-                ["content"]["parts"][0]["text"]
-            )
+                try:
 
-            self.history.append({
-                "role": "model",
-                "parts": [{"text": answer}]
-            })
+                    with urllib.request.urlopen(
+                        request,
+                        timeout=60,
+                        context=context
+                    ) as response:
 
-            Clock.schedule_once(
-                lambda _: self.show_answer(answer)
+                        result = json.loads(
+                            response.read().decode("utf-8")
+                        )
+
+                    candidates = result.get("candidates", [])
+
+                    if not candidates:
+                        raise RuntimeError(
+                            "Gemini returned no answer. "
+                            "Check API access and safety feedback."
+                        )
+
+                    answer = (
+                        candidates[0]
+                        ["content"]["parts"][0]["text"]
+                    )
+
+                    self.history.append({
+                        "role": "model",
+                        "parts": [{"text": answer}]
+                    })
+
+                    Clock.schedule_once(
+                        lambda _: self.show_answer(answer)
+                    )
+                    return
+
+                except urllib.error.HTTPError as error:
+
+                    error_code = error.code
+
+                    try:
+                        details = error.read().decode(
+                            "utf-8", errors="replace"
+                        )
+                    except Exception:
+                        details = str(error)
+
+                    if (
+                        error_code in (408, 429, 500, 502, 503, 504)
+                        and attempt < max_attempts - 1
+                    ):
+                        delay = 2 ** (attempt + 1)
+
+                        Clock.schedule_once(
+                            lambda _, d=delay:
+                            self.set_status(
+                                f"RETRYING IN {d} SECONDS..."
+                            )
+                        )
+
+                        time.sleep(delay)
+                        continue
+
+                    raise RuntimeError(
+                        f"HTTP Error {error_code}: {details[:700]}"
+                    )
+
+                except (
+                    urllib.error.URLError,
+                    TimeoutError,
+                    ConnectionError
+                ) as error:
+
+                    if attempt < max_attempts - 1:
+
+                        delay = 2 ** (attempt + 1)
+                        time.sleep(delay)
+                        continue
+
+                    raise RuntimeError(
+                        f"Network connection failed: {error}"
+                    )
+
+            raise RuntimeError(
+                "MAXX could not connect after 4 attempts."
             )
 
         except Exception as error:
@@ -273,6 +344,9 @@ class MAXXVILLAIN(App):
             Clock.schedule_once(
                 lambda _: self.show_error(message)
             )
+
+    def set_status(self, message):
+        self.status.text = message
 
     def show_answer(self, answer):
 
@@ -337,7 +411,7 @@ class MAXXVILLAIN(App):
 
             self.model = (
                 model.text.strip()
-                or "gemini-2.5-flash"
+                or "gemini-3.8-flash"
             )
 
             self.save_settings()
@@ -393,7 +467,7 @@ class MAXXVILLAIN(App):
 
             self.model = data.get(
                 "model",
-                "gemini-2.5-flash"
+                "gemini-3.8-flash"
             )
 
         except Exception:
@@ -434,4 +508,3 @@ class MAXXVILLAIN(App):
 
 if __name__ == "__main__":
     MAXXVILLAIN().run()
-
