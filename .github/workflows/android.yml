@@ -5,30 +5,44 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk 
-            autoconf automake libtool libtool-bin m4 pkg-config zlib1g-dev \
-            autoconf libtool pkg-config zlib1g-dev \
-            libncurses5-dev libncursesw5-dev cmake \
-            libffi-dev libssl-dev
+          sudo apt-get install -y \
+            git \
+            zip \
+            unzip \
+            openjdk-17-jdk \
+            autoconf \
+            automake \
+            libtool \
+            libtool-bin \
+            m4 \
+            pkg-config \
+            zlib1g-dev \
+            libncurses5-dev \
+            libncursesw5-dev \
+            cmake \
+            libffi-dev \
+            libssl-dev
 
       - name: Install Buildozer
         run: |
-          pip install --upgrade pip
-          pip install buildozer cython==0.29.36
-      
-      - name: Ignore preview Android build-tools
+          python -m pip install --upgrade pip
+          python -m pip install buildozer cython==0.29.36
+
+      - name: Filter preview Android build-tools
         run: |
           python - <<'PY'
           import re
@@ -46,41 +60,25 @@ jobs:
               r'\1    build_tools_versions.append(parsed_version)'
           )
 
-          updated, count = re.subn(pattern, replacement, source, count=1)
+          updated, count = re.subn(
+              pattern, replacement, source, count=1
+          )
 
           if count != 1:
-              raise SystemExit("Could not patch Buildozer source")
+              raise SystemExit("Buildozer patch failed")
 
           path.write_text(updated)
-          print("Preview build-tools filter applied successfully")
+          print("Build-tools preview filter applied")
           PY
 
-      
-      - name: Accept Android SDK licenses
+      - name: Build MAXX APK
+        shell: bash
         run: |
-          mkdir -p "$HOME/.buildozer/android/platform/android-sdk/licenses"
-          printf '%s\n' \
-            '8933bad161af4178b1185d1a37fbf41ea5269c55' \
-            'd56f5187479451eabf01fb78af6dfcb131a6481e' \
-            '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
-            > "$HOME/.buildozer/android/platform/android-sdk/licenses/android-sdk-license"
-          yes | "$HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager" --sdk_root="$HOME/.buildozer/android/platform/android-sdk" --licenses || true
-         
-      - name: Fix Android SDK Manager path
-        run: |
-          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-          ln -sfn "$ANDROID_HOME/cmdline-tools/latest" "$SDK_ROOT/cmdline-tools/latest"
-          mkdir -p "$SDK_ROOT/tools/bin"
-          ln -sfn "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT/tools/bin/sdkmanager"
-          test -x "$SDK_ROOT/tools/bin/sdkmanager"
-          echo "SDK Manager path fixed"
-          
-      - name: Build APK
-        run: |
-          set -o pipefail
-          buildozer -v android debug 2>&1 | tee build.log
-        
+          set +e
+          yes | buildozer -v android debug 2>&1 | tee build.log
+          result=${PIPESTATUS[1]}
+          exit "$result"
+
       - name: Upload Build Log
         if: always()
         uses: actions/upload-artifact@v4
@@ -88,10 +86,11 @@ jobs:
           name: MAXX-BUILD-LOG
           path: build.log
           if-no-files-found: warn
-        
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: MAXX-VILLAIN-APK
           path: bin/*.apk
+          if-no-files-found: error
