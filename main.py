@@ -4,6 +4,8 @@ __version__ = "1.0.0"
 import os
 import json
 import threading
+import ssl
+import certifi
 import urllib.request
 import urllib.error
 
@@ -239,8 +241,12 @@ class MAXXVILLAIN(App):
             )
 
             with urllib.request.urlopen(
-                request, timeout=45
-            ) as response:
+    request,
+    timeout=45,
+    context=ssl.create_default_context(
+        cafile=certifi.where()
+    )
+) as response:
 
                 result = json.loads(
                     response.read().decode("utf-8")
