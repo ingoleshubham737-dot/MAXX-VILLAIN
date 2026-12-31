@@ -20,7 +20,7 @@ android.api = 35
 android.minapi = 24
 android.archs = arm64-v8a
 
+p4a.branch = develop
 [buildozer]
-
 log_level = 2
 warn_on_root = 1
